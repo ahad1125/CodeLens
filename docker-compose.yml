@@ -1,0 +1,123 @@
+services:
+  postgres:
+    image: postgres:16
+    container_name: codelens_postgres
+
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-codelens}
+      POSTGRES_USER: ${POSTGRES_USER:-codelens}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-codelens123}
+
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+
+    ports:
+      - "5433:5432"
+
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          "pg_isready -U ${POSTGRES_USER:-codelens} -d ${POSTGRES_DB:-codelens}",
+        ]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  redis:
+    image: redis:7
+    container_name: codelens_redis
+
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  backend:
+    build:
+      context: ./codelens_backend
+
+    container_name: codelens_backend
+
+    env_file:
+      - .env
+
+    environment:
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: 5432
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+
+    command: >
+      sh -c "
+      python manage.py migrate &&
+      python manage.py runserver 0.0.0.0:8000
+      "
+
+    volumes:
+      - ./codelens_backend:/app
+      - chroma_data:/app/chromadb_data
+
+    ports:
+      - "8000:8000"
+
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  celery:
+    build:
+      context: ./codelens_backend
+
+    container_name: codelens_celery
+
+    env_file:
+      - .env
+
+    environment:
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: 5432
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+
+    command: celery -A codelens_backend worker -l info
+
+    volumes:
+      - ./codelens_backend:/app
+      - chroma_data:/app/chromadb_data
+
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      backend:
+        condition: service_started
+
+  frontend:
+    build:
+      context: ./codelens-frontend
+
+    container_name: codelens_frontend
+
+    environment:
+      VITE_API_URL: http://localhost:8000
+
+    command: npm run dev -- --host 0.0.0.0
+
+    volumes:
+      - ./codelens-frontend:/app
+      - /app/node_modules
+
+    ports:
+      - "5173:5173"
+
+    depends_on:
+      - backend
+
+volumes:
+  postgres_data:
+  chroma_data:

@@ -1,0 +1,15 @@
+.env
+.venv/
+venv/
+__pycache__/
+*.pyc
+node_modules/
+chromadb_data/
+postgres_data/
+.idea/
+dist/
+build/
+*.log
+.pytest_cache/
+.coverage
+htmlcov/
